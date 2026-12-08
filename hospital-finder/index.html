@@ -157,6 +157,24 @@ matches.onkeydown=event=>{
   (event.key==='ArrowDown'?target.nextElementSibling:target.previousElementSibling||area)?.focus();
  }
 };
+async function hospitalDirectory(query,lat,lon){
+ try{
+  return await fetchJson('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(query),7500);
+ }catch{
+  const spread=15/(111*Math.max(.1,Math.cos(lat*Math.PI/180)));
+  const bbox=[lon-spread,lat-.136,lon+spread,lat+.136].join(',');
+  const params=new URLSearchParams({q:'hospital',lat,lon,bbox,limit:40});
+  const data=await fetchJson('https://photon.komoot.io/api/?'+params,8000);
+  const elements=[];
+  for(const f of data.features){
+   const t=f.properties||{},point=f.geometry?.coordinates;
+   if(!point||!t.name||t.osm_value!=='hospital')continue;
+   if(distance(lat,lon,point[1],point[0])>15)continue;
+   elements.push({lat:point[1],lon:point[0],tags:{name:t.name,'addr:street':t.street,'addr:city':t.city,'addr:postcode':t.postcode}});
+  }
+  return {elements};
+ }
+}
 async function search(position,id){
  if(id!==searchId)return;
  const {latitude:lat,longitude:lon}=position.coords;
@@ -164,7 +182,7 @@ async function search(position,id){
  statusLine.textContent='Looking up hospitals near you…';
  try{
  const query='[out:json][timeout:15];(nwr["amenity"="hospital"](around:15000,'+lat+','+lon+');nwr["healthcare"="hospital"](around:15000,'+lat+','+lon+'););out center tags;';
- const data=await fetchJson('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(query),20000),seen=new Set();if(id!==searchId)return;
+ const data=await hospitalDirectory(query,lat,lon),seen=new Set();if(id!==searchId)return;
  const nearby=data.elements.map(e=>{const point=e.center||e;return {tags:e.tags||{},lat:point.lat,lon:point.lon,km:distance(lat,lon,point.lat,point.lon)}}).filter(e=>Number.isFinite(e.km)&&e.tags.name).sort((a,b)=>a.km-b.km).filter(e=>{const key=[e.tags.name.toLowerCase(),e.lat.toFixed(2),e.lon.toFixed(2)].join('|');if(seen.has(key))return false;seen.add(key);return true}).slice(0,5);
  if(nearby.length)showMap(lat,lon,nearby);
  statusLine.textContent=nearby.length?'Closest listed hospitals within 15 km, by straight-line distance. Source: OpenStreetMap.':'No named hospitals found within 15 km. Try Apple Maps or Google Maps below.';
